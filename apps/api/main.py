@@ -1,5 +1,3 @@
-"""FastAPI application entrypoint for Patchwork."""
-
 import asyncio
 
 import docker
@@ -14,11 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
-app = FastAPI(
-    title="Patchwork API",
-    version="0.1.0",
-    description="Autonomous incident-response and self-healing DevOps copilot API.",
-)
+app = FastAPI(title="Patchwork API", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -43,10 +37,9 @@ def _check_docker_sync() -> bool:
 
 
 async def _check_redis_and_metrics() -> tuple[bool, int]:
-    settings = get_settings()
     client: Redis | None = None
     try:
-        client = Redis.from_url(settings.redis_url, decode_responses=True)
+        client = Redis.from_url(get_settings().redis_url, decode_responses=True)
         pong = await client.ping()
         blocked_raw = await client.get(DEDUP_BLOCKED_COUNTER_KEY)
         blocked = int(blocked_raw) if blocked_raw and str(blocked_raw).isdigit() else 0
@@ -60,7 +53,6 @@ async def _check_redis_and_metrics() -> tuple[bool, int]:
 
 @app.get("/health")
 async def health_check() -> dict[str, object]:
-    """Return service, database, Redis, Docker sandbox, and Gemini configuration status."""
     settings = get_settings()
     db_ok, (redis_ok, duplicates_blocked), docker_ok = await asyncio.gather(
         check_db_connection(),

@@ -1,5 +1,3 @@
-"""Security guardrails: blast-radius limits, forbidden-path blocking, and diff validation."""
-
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -8,15 +6,12 @@ from pathlib import PurePosixPath
 MAX_FILES_PER_PATCH = 3
 
 _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-
 _FORBIDDEN_EXTENSIONS = {".pem", ".key", ".p12", ".pfx"}
 _FORBIDDEN_FILENAMES = {"id_rsa", "id_ed25519", "secrets.json", "secrets.yaml", "secrets.yml"}
 _FORBIDDEN_DIRS = {".github", "migrations", "alembic", "secrets"}
 
 
 class GuardrailViolationError(ValueError):
-    """Raised when a proposed patch violates blast-radius, path, or diff rules."""
-
     def __init__(self, reason: str, violated_files: list[str] | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
@@ -25,8 +20,6 @@ class GuardrailViolationError(ValueError):
 
 @dataclass(frozen=True)
 class GuardrailResult:
-    """Structured outcome of a patch guardrail check."""
-
     passed: bool
     reason: str | None = None
     modified_files: list[str] = field(default_factory=list)
@@ -34,7 +27,6 @@ class GuardrailResult:
 
 
 def _normalize_repo_path(raw_path: str) -> str:
-    """Normalize a repository-relative path to POSIX format."""
     cleaned = raw_path.strip().replace("\\", "/")
     while cleaned.startswith("./"):
         cleaned = cleaned[2:]
@@ -42,7 +34,6 @@ def _normalize_repo_path(raw_path: str) -> str:
 
 
 def is_forbidden_path(raw_path: str) -> tuple[bool, str | None]:
-    """Return `(True, reason)` if `raw_path` is forbidden to modify."""
     normalized = _normalize_repo_path(raw_path)
     if not normalized:
         return (True, "Empty file path is not allowed")
@@ -58,10 +49,8 @@ def is_forbidden_path(raw_path: str) -> tuple[bool, str | None]:
     filename = posix_path.name.lower()
     if filename.startswith(".env"):
         return (True, f"Environment file '{raw_path}' is forbidden")
-
     if posix_path.suffix.lower() in _FORBIDDEN_EXTENSIONS:
         return (True, f"Key/certificate file '{raw_path}' is forbidden")
-
     if filename in _FORBIDDEN_FILENAMES or "secret" in filename:
         return (True, f"Secrets file '{raw_path}' is forbidden")
 
@@ -76,7 +65,6 @@ def validate_modified_files(
     modified_files: Sequence[str],
     max_files: int = MAX_FILES_PER_PATCH,
 ) -> list[str]:
-    """Validate blast radius (`<= max_files`) and check every path against forbidden rules."""
     unique_files = list(dict.fromkeys(_normalize_repo_path(p) for p in modified_files))
     if not unique_files:
         raise GuardrailViolationError("Patch must modify at least one file")
@@ -97,23 +85,17 @@ def validate_modified_files(
             reasons.append(reason)
 
     if violated:
-        raise GuardrailViolationError(
-            "; ".join(reasons),
-            violated_files=violated,
-        )
+        raise GuardrailViolationError("; ".join(reasons), violated_files=violated)
 
     return unique_files
 
 
 def _strip_diff_prefix(header_path: str) -> str:
     path = header_path.split("\t", 1)[0].strip()
-    if path.startswith(("a/", "b/")):
-        return path[2:]
-    return path
+    return path[2:] if path.startswith(("a/", "b/")) else path
 
 
 def validate_unified_diff(diff_text: str) -> list[str]:
-    """Validate unified diff syntax and return the list of modified file paths."""
     if not diff_text or not diff_text.strip():
         raise GuardrailViolationError("Unified diff must not be empty")
 
@@ -139,26 +121,23 @@ def validate_unified_diff(diff_text: str) -> list[str]:
             hunk_count = 0
             while i < len(lines) and not lines[i].startswith(("--- ", "diff --git ")):
                 hunk_line = lines[i]
-                if hunk_line.startswith("@@ "):
-                    if not _HUNK_HEADER_RE.match(hunk_line):
-                        raise GuardrailViolationError(
-                            f"Invalid unified diff hunk header at line {i + 1}: {hunk_line}"
-                        )
-                    hunk_count += 1
-                    i += 1
-                    while i < len(lines) and not lines[i].startswith(
-                        ("@@ ", "--- ", "diff --git ")
-                    ):
-                        body_line = lines[i]
-                        if not body_line.startswith((" ", "+", "-", "\\ No newline at end of file")):
-                            raise GuardrailViolationError(
-                                f"Invalid diff body line at line {i + 1}: {body_line!r}"
-                            )
-                        i += 1
-                else:
+                if not hunk_line.startswith("@@ "):
                     raise GuardrailViolationError(
                         f"Unexpected line outside hunk at line {i + 1}: {hunk_line!r}"
                     )
+                if not _HUNK_HEADER_RE.match(hunk_line):
+                    raise GuardrailViolationError(
+                        f"Invalid unified diff hunk header at line {i + 1}: {hunk_line}"
+                    )
+                hunk_count += 1
+                i += 1
+                while i < len(lines) and not lines[i].startswith(("@@ ", "--- ", "diff --git ")):
+                    body_line = lines[i]
+                    if not body_line.startswith((" ", "+", "-", "\\ No newline at end of file")):
+                        raise GuardrailViolationError(
+                            f"Invalid diff body line at line {i + 1}: {body_line!r}"
+                        )
+                    i += 1
 
             if hunk_count == 0:
                 raise GuardrailViolationError(
@@ -168,11 +147,7 @@ def validate_unified_diff(diff_text: str) -> list[str]:
             found_file_diff = True
             continue
 
-        if line.startswith(("diff --git ", "index ", "new file mode ", "deleted file mode ")):
-            i += 1
-            continue
-
-        if not line.strip():
+        if line.startswith(("diff --git ", "index ", "new file mode ", "deleted file mode ")) or not line.strip():
             i += 1
             continue
 
@@ -189,7 +164,6 @@ def validate_patch(
     diff_text: str,
     max_files: int = MAX_FILES_PER_PATCH,
 ) -> GuardrailResult:
-    """Run all security guardrails on a proposed patch; raises `GuardrailViolationError` on fail."""
     diff_files = validate_unified_diff(diff_text)
     combined = list(dict.fromkeys([*(_normalize_repo_path(f) for f in modified_files), *diff_files]))
     validated_files = validate_modified_files(combined, max_files=max_files)
@@ -201,7 +175,6 @@ def check_patch(
     diff_text: str,
     max_files: int = MAX_FILES_PER_PATCH,
 ) -> GuardrailResult:
-    """Non-throwing wrapper around `validate_patch` returning a `GuardrailResult`."""
     try:
         return validate_patch(modified_files, diff_text, max_files=max_files)
     except GuardrailViolationError as exc:

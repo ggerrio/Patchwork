@@ -38,7 +38,6 @@ export function TraceTimeline({ traces }: { traces: AgentTrace[] }) {
 
   return (
     <div className="space-y-4">
-      {/* Horizontal Pipeline Step Strip */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {traces.slice(0, 4).map((trace, idx) => {
           const isFailed =
@@ -68,7 +67,6 @@ export function TraceTimeline({ traces }: { traces: AgentTrace[] }) {
         })}
       </div>
 
-      {/* Collapsible Vertical Step Cards */}
       <div className="space-y-3">
         {traces.map((trace, index) => {
           const isOpen = Boolean(openIds[trace.id]);

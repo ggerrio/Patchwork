@@ -1,5 +1,3 @@
-"""Service layer for incident ingestion, deduplication, ARQ enqueueing, and queries."""
-
 import logging
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -29,9 +27,7 @@ EnqueueFn = Callable[[uuid.UUID], Awaitable[str | None]]
 
 
 async def get_redis_client() -> AsyncGenerator[Redis, None]:
-    """Yield an async Redis client and close it cleanly."""
-    settings = get_settings()
-    client = Redis.from_url(settings.redis_url, decode_responses=True)
+    client = Redis.from_url(get_settings().redis_url, decode_responses=True)
     try:
         yield client
     finally:
@@ -39,9 +35,7 @@ async def get_redis_client() -> AsyncGenerator[Redis, None]:
 
 
 async def enqueue_incident_job(incident_id: uuid.UUID) -> str | None:
-    """Enqueue an ARQ background job to process the given incident."""
-    settings = get_settings()
-    pool = await create_pool(parse_arq_redis_settings(settings.redis_url))
+    pool = await create_pool(parse_arq_redis_settings(get_settings().redis_url))
     try:
         job = await pool.enqueue_job("process_incident", str(incident_id))
         return job.job_id if job is not None else None
@@ -50,8 +44,6 @@ async def enqueue_incident_job(incident_id: uuid.UUID) -> str | None:
 
 
 class IncidentService:
-    """Coordinates incident ingestion, idempotency, persistence, and retrieval."""
-
     def __init__(
         self,
         db: AsyncSession,
@@ -63,7 +55,6 @@ class IncidentService:
         self._enqueue_fn = enqueue_fn or enqueue_incident_job
 
     async def ingest_incident(self, payload: IncidentCreateRequest) -> IncidentCreateResponse:
-        """Validate, deduplicate, persist, and enqueue a production error incident."""
         if self._deduplicator is None:
             raise RuntimeError("IncidentDeduplicator is required for ingest_incident")
 
@@ -72,8 +63,7 @@ class IncidentService:
         line_number = payload.line_number if payload.line_number is not None else extracted_line
 
         fingerprint = compute_fingerprint(payload.error_type, file_path, line_number)
-        acquired = await self._deduplicator.acquire_lock(fingerprint)
-        if not acquired:
+        if not await self._deduplicator.acquire_lock(fingerprint):
             logger.info(
                 "Duplicate incident ignored",
                 extra={"fingerprint": fingerprint, "error_type": payload.error_type},
@@ -130,7 +120,6 @@ class IncidentService:
         limit: int = 50,
         offset: int = 0,
     ) -> IncidentListResponse:
-        """Return paginated incidents ordered by newest first."""
         stmt = select(Incident)
         count_stmt = select(func.count()).select_from(Incident)
 
@@ -140,11 +129,8 @@ class IncidentService:
 
         stmt = stmt.order_by(Incident.created_at.desc()).limit(limit).offset(offset)
 
-        result = await self._db.execute(stmt)
-        incidents = list(result.scalars().all())
-
-        total_result = await self._db.execute(count_stmt)
-        total = int(total_result.scalar_one())
+        incidents = list((await self._db.execute(stmt)).scalars().all())
+        total = int((await self._db.execute(count_stmt)).scalar_one())
 
         return IncidentListResponse(
             items=[IncidentResponse.model_validate(item) for item in incidents],
@@ -154,11 +140,9 @@ class IncidentService:
         )
 
     async def get_incident_detail(self, incident_id: uuid.UUID) -> Incident | None:
-        """Fetch a single incident with its ordered agent traces."""
         stmt = (
             select(Incident)
             .where(Incident.id == incident_id)
             .options(selectinload(Incident.traces))
         )
-        result = await self._db.execute(stmt)
-        return result.scalar_one_or_none()
+        return (await self._db.execute(stmt)).scalar_one_or_none()

@@ -1,5 +1,3 @@
-"""Preflight connectivity check for Docker, Redis, PostgreSQL/Supabase, and Gemini API."""
-
 import asyncio
 import sys
 from pathlib import Path
@@ -21,7 +19,6 @@ from apps.api.database import engine
 
 
 def check_docker(sandbox_image: str) -> tuple[bool, str]:
-    """Verify local Docker daemon is reachable and check if sandbox image exists."""
     try:
         client = docker.from_env()
         client.ping()
@@ -29,7 +26,7 @@ def check_docker(sandbox_image: str) -> tuple[bool, str]:
         client.close()
         if not images:
             msg = (
-                f"Docker daemon OK (warning: image '{sandbox_image}' not built yet — "
+                f"Docker daemon OK (image '{sandbox_image}' missing — "
                 f"run `docker build -t {sandbox_image} -f Dockerfile.sandbox .`)"
             )
             return (True, msg)
@@ -39,7 +36,6 @@ def check_docker(sandbox_image: str) -> tuple[bool, str]:
 
 
 async def check_redis(redis_url: str) -> tuple[bool, str]:
-    """Verify Redis Cloud / local Redis connectivity (`redis://` or `rediss://`)."""
     client: Redis | None = None
     try:
         arq_settings = parse_arq_redis_settings(redis_url)
@@ -55,7 +51,6 @@ async def check_redis(redis_url: str) -> tuple[bool, str]:
 
 
 async def check_postgres() -> tuple[bool, str]:
-    """Verify Supabase / PostgreSQL connectivity via async SQLAlchemy engine."""
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
@@ -65,7 +60,6 @@ async def check_postgres() -> tuple[bool, str]:
 
 
 async def check_gemini(api_key: str) -> tuple[bool, str]:
-    """Verify Gemini API key by listing models via Google AI Studio REST endpoint."""
     if not api_key or api_key.startswith("AIzaSy..."):
         return (False, "GEMINI_API_KEY is not configured in .env")
     try:
@@ -95,11 +89,9 @@ async def run_preflight() -> int:
 
     all_ok = True
     for name, ok, detail in results:
-        badge = "PASS" if ok else "FAIL"
-        print(f"[{badge}] {name}: {detail}")
+        print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}")
         if not ok:
             all_ok = False
-
     return 0 if all_ok else 1
 
 

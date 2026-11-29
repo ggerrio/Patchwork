@@ -1,5 +1,3 @@
-"""Automated benchmark runner for Patchwork across 15 synthetic Python bug cases."""
-
 import argparse
 import asyncio
 import sys
@@ -24,8 +22,6 @@ from evals.dataset import EVAL_CASES, EvalCase
 
 @dataclass(frozen=True)
 class CaseResult:
-    """Benchmark outcome for a single evaluation case."""
-
     case_id: str
     title: str
     passed: bool
@@ -36,8 +32,6 @@ class CaseResult:
 
 
 class LocalPytestSandboxRunner:
-    """Runs real `pytest` inside an ephemeral temporary directory for offline evals."""
-
     async def run_pytest(
         self,
         files: dict[str, str],
@@ -61,22 +55,17 @@ class LocalPytestSandboxRunner:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout_b, stderr_b = await asyncio.wait_for(
-                proc.communicate(), timeout=timeout_seconds
-            )
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout_seconds)
             return SandboxResult(
                 passed=proc.returncode == 0,
                 exit_code=proc.returncode or 0,
                 stdout=stdout_b.decode("utf-8", errors="replace"),
                 stderr=stderr_b.decode("utf-8", errors="replace"),
-                duration_ms=elapsed_ms,
+                duration_ms=int((time.perf_counter() - started) * 1000),
             )
 
 
 class _InMemoryGitHubStub:
-    """Provides case files to `retrieve_node` without external GitHub calls."""
-
     def __init__(self, files: dict[str, str]) -> None:
         self._files = files
 
@@ -95,30 +84,28 @@ async def _empty_neighbors(repo: str, query: str) -> list[dict[str, object]]:
 
 
 async def run_single_case(case: EvalCase, *, mode: str = "local") -> CaseResult:
-    """Execute the LangGraph pipeline for one `EvalCase`."""
     started = time.perf_counter()
 
     if mode == "live":
         from apps.api.config import get_settings
 
-        settings = get_settings()
         deps = NodeDependencies(
             github_client=_InMemoryGitHubStub(case.files),  # type: ignore[arg-type]
-            sandbox_runner=DockerSandboxRunner(image=settings.sandbox_image),
+            sandbox_runner=DockerSandboxRunner(image=get_settings().sandbox_image),
             trace_logger=_noop_trace_logger,
             neighbor_search=_empty_neighbors,
         )
     else:
+
         async def oracle_patch_generator(state: AgentState) -> PatchGenerationResult:
-            patches = [
-                FilePatch(file_path=path, updated_content=content)
-                for path, content in case.reference_fix.items()
-            ]
             return PatchGenerationResult(
                 proposal=PatchProposal(
                     root_cause_explanation=f"Reference fix for {case.title}",
                     unified_diff="",
-                    file_patches=patches,
+                    file_patches=[
+                        FilePatch(file_path=path, updated_content=content)
+                        for path, content in case.reference_fix.items()
+                    ],
                 ),
                 prompt_tokens=180,
                 completion_tokens=70,
@@ -148,7 +135,6 @@ async def run_single_case(case: EvalCase, *, mode: str = "local") -> CaseResult:
     }
 
     final_state = await build_workflow(deps).ainvoke(initial_state)
-    elapsed_ms = int((time.perf_counter() - started) * 1000)
     final_status = final_state.get("final_status", IncidentStatus.FAILED_MAX_RETRIES.value)
 
     return CaseResult(
@@ -158,12 +144,11 @@ async def run_single_case(case: EvalCase, *, mode: str = "local") -> CaseResult:
         final_status=final_status,
         retry_count=int(final_state.get("retry_count", 0)),
         total_tokens=int(final_state.get("total_tokens", 0)),
-        latency_ms=elapsed_ms,
+        latency_ms=int((time.perf_counter() - started) * 1000),
     )
 
 
 def format_markdown_scorecard(results: list[CaseResult]) -> str:
-    """Render a Markdown benchmark scorecard from evaluation results."""
     total = len(results)
     passed_count = sum(1 for r in results if r.passed)
     resolution_rate = (passed_count / total * 100.0) if total else 0.0
@@ -197,11 +182,7 @@ def format_markdown_scorecard(results: list[CaseResult]) -> str:
 
 
 async def run_benchmark(*, mode: str = "local") -> list[CaseResult]:
-    """Run all 15 benchmark cases sequentially and return results."""
-    results: list[CaseResult] = []
-    for case in EVAL_CASES:
-        results.append(await run_single_case(case, mode=mode))
-    return results
+    return [await run_single_case(case, mode=mode) for case in EVAL_CASES]
 
 
 def main() -> None:
@@ -210,18 +191,12 @@ def main() -> None:
         "--mode",
         choices=["local", "live"],
         default="local",
-        help="Use 'local' (tempdir pytest + reference oracle) or 'live' (E2B + LLM API).",
+        help="Use 'local' (tempdir pytest + reference oracle) or 'live' (Docker + LLM API).",
     )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=None,
-        help="Optional path to write the Markdown scorecard.",
-    )
+    parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
 
-    results = asyncio.run(run_benchmark(mode=args.mode))
-    scorecard = format_markdown_scorecard(results)
+    scorecard = format_markdown_scorecard(asyncio.run(run_benchmark(mode=args.mode)))
     print(scorecard)
     if args.output is not None:
         args.output.write_text(scorecard, encoding="utf-8")

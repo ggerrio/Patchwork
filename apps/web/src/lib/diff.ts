@@ -14,9 +14,6 @@ function stripPrefix(raw: string): string {
   return path;
 }
 
-/**
- * Parse a unified diff into per-file before/after strings and line change counts.
- */
 export function parseUnifiedDiff(diffText: string): ParsedFileDiff[] {
   if (!diffText.trim()) {
     return [];

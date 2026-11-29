@@ -1,5 +1,3 @@
-"""ARQ background worker entrypoint executing the LangGraph healing workflow."""
-
 import logging
 import uuid
 
@@ -14,13 +12,13 @@ logger = logging.getLogger(__name__)
 
 
 async def process_incident(ctx: dict[str, object], incident_id_str: str) -> dict[str, object]:
-    """ARQ task that runs the LangGraph healing pipeline for a queued incident."""
     incident_uuid = uuid.UUID(incident_id_str)
     settings = get_settings()
 
     async with AsyncSessionLocal() as session:
-        result = await session.execute(select(Incident).where(Incident.id == incident_uuid))
-        incident = result.scalar_one_or_none()
+        incident = (
+            await session.execute(select(Incident).where(Incident.id == incident_uuid))
+        ).scalar_one_or_none()
         if incident is None:
             logger.error("Incident '%s' not found in database", incident_id_str)
             return {"status": "NOT_FOUND", "incident_id": incident_id_str}
@@ -43,14 +41,14 @@ async def process_incident(ctx: dict[str, object], incident_id_str: str) -> dict
             "total_tokens": incident.total_tokens,
         }
 
-    workflow = build_workflow()
     try:
-        final_state: AgentState = await workflow.ainvoke(initial_state)
+        final_state: AgentState = await build_workflow().ainvoke(initial_state)
     except Exception as exc:
         logger.exception("Workflow execution failed for incident %s: %s", incident_id_str, exc)
         async with AsyncSessionLocal() as session:
-            result = await session.execute(select(Incident).where(Incident.id == incident_uuid))
-            incident = result.scalar_one_or_none()
+            incident = (
+                await session.execute(select(Incident).where(Incident.id == incident_uuid))
+            ).scalar_one_or_none()
             if incident is not None:
                 incident.status = IncidentStatus.ESCALATED_TO_HUMAN
                 session.add(
@@ -68,8 +66,9 @@ async def process_incident(ctx: dict[str, object], incident_id_str: str) -> dict
 
     final_status_str = final_state.get("final_status", IncidentStatus.FAILED_MAX_RETRIES.value)
     async with AsyncSessionLocal() as session:
-        result = await session.execute(select(Incident).where(Incident.id == incident_uuid))
-        incident = result.scalar_one_or_none()
+        incident = (
+            await session.execute(select(Incident).where(Incident.id == incident_uuid))
+        ).scalar_one_or_none()
         if incident is not None:
             incident.status = IncidentStatus(final_status_str)
             incident.proposed_diff = final_state.get("proposed_diff")
@@ -87,8 +86,6 @@ async def process_incident(ctx: dict[str, object], incident_id_str: str) -> dict
 
 
 class WorkerSettings:
-    """ARQ worker configuration."""
-
     functions = [process_incident]
     redis_settings = parse_arq_redis_settings(get_settings().redis_url)
     max_jobs = 5

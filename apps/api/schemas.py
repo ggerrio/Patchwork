@@ -1,5 +1,3 @@
-"""Pydantic v2 request and response DTOs for the Patchwork API."""
-
 import uuid
 from datetime import datetime
 
@@ -8,28 +6,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class IncidentCreateRequest(BaseModel):
-    """Payload for ingesting a production error incident."""
-
     repo_owner: str = Field(..., min_length=1, max_length=255)
     repo_name: str = Field(..., min_length=1, max_length=255)
     base_branch: str = Field(default="main", min_length=1, max_length=100)
     error_type: str = Field(..., min_length=1, max_length=255)
     error_message: str = Field(..., min_length=1)
     stack_trace: str = Field(..., min_length=1)
-    file_path: str | None = Field(
-        default=None,
-        description="Optional file path override; extracted from stack_trace if omitted.",
-    )
-    line_number: int | None = Field(
-        default=None,
-        ge=1,
-        description="Optional line number override; extracted from stack_trace if omitted.",
-    )
+    file_path: str | None = None
+    line_number: int | None = Field(default=None, ge=1)
 
 
 class IncidentCreateResponse(BaseModel):
-    """Response returned after incident ingestion or deduplication."""
-
     id: uuid.UUID | None = None
     fingerprint: str
     status: str
@@ -38,8 +25,6 @@ class IncidentCreateResponse(BaseModel):
 
 
 class AgentTraceResponse(BaseModel):
-    """Serialized observability trace for a single agent step."""
-
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -53,8 +38,6 @@ class AgentTraceResponse(BaseModel):
 
 
 class IncidentResponse(BaseModel):
-    """Summary representation of an incident."""
-
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -76,14 +59,10 @@ class IncidentResponse(BaseModel):
 
 
 class IncidentDetailResponse(IncidentResponse):
-    """Detailed incident representation including ordered agent traces."""
-
     traces: list[AgentTraceResponse] = Field(default_factory=list)
 
 
 class IncidentListResponse(BaseModel):
-    """Paginated list of incidents."""
-
     items: list[IncidentResponse]
     total: int
     limit: int
@@ -91,14 +70,10 @@ class IncidentListResponse(BaseModel):
 
 
 class IncidentRejectRequest(BaseModel):
-    """Payload for rejecting a proposed patch."""
-
     reason: str = Field(..., min_length=1, max_length=2000)
 
 
 class ApprovalActionResponse(BaseModel):
-    """Response returned after HITL approve or reject transition."""
-
     id: uuid.UUID
     status: IncidentStatus
     pr_url: str | None = None

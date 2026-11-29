@@ -1,11 +1,17 @@
-"""Simulate a production error incident against the local Patchwork API."""
-
 import argparse
 import asyncio
 import json
 import sys
 
 import httpx
+
+_TERMINAL_STATUSES = {
+    "AWAITING_APPROVAL",
+    "APPROVED_PR_OPENED",
+    "REJECTED",
+    "FAILED_MAX_RETRIES",
+    "ESCALATED_TO_HUMAN",
+}
 
 
 async def simulate(
@@ -40,19 +46,11 @@ async def simulate(
         if resp.status_code not in (200, 202):
             return 1
 
-        data = resp.json()
-        incident_id = data.get("id")
+        incident_id = resp.json().get("id")
         if not poll or not incident_id:
             return 0
 
         print(f"\nPolling incident {incident_id} ...")
-        terminal = {
-            "AWAITING_APPROVAL",
-            "APPROVED_PR_OPENED",
-            "REJECTED",
-            "FAILED_MAX_RETRIES",
-            "ESCALATED_TO_HUMAN",
-        }
         for _ in range(30):
             await asyncio.sleep(2.0)
             detail_resp = await client.get(f"/v1/incidents/{incident_id}")
@@ -60,12 +58,11 @@ async def simulate(
                 print(f"GET /v1/incidents/{incident_id} -> HTTP {detail_resp.status_code}")
                 return 1
             detail = detail_resp.json()
-            status = detail["status"]
             print(
-                f"  status={status} retries={detail['retry_count']} "
+                f"  status={detail['status']} retries={detail['retry_count']} "
                 f"tokens={detail['total_tokens']} traces={len(detail.get('traces', []))}"
             )
-            if status in terminal:
+            if detail["status"] in _TERMINAL_STATUSES:
                 print("\nFinal Incident State:")
                 print(json.dumps(detail, indent=2))
                 return 0
@@ -80,7 +77,7 @@ def main() -> int:
     parser.add_argument("--repo-owner", default="ggerrio")
     parser.add_argument("--repo-name", default="Patchwork")
     parser.add_argument("--base-branch", default="main")
-    parser.add_argument("--no-poll", action="store_true", help="Do not poll for completion.")
+    parser.add_argument("--no-poll", action="store_true")
     args = parser.parse_args()
 
     return asyncio.run(
@@ -96,4 +93,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-

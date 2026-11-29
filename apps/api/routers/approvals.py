@@ -1,5 +1,3 @@
-"""Human-in-the-Loop (HITL) approval and rejection endpoints."""
-
 import uuid
 from typing import Annotated
 
@@ -19,14 +17,13 @@ router = APIRouter(prefix="/v1/incidents", tags=["approvals"])
 
 
 def get_github_client() -> GitHubClient:
-    """Dependency provider for `GitHubClient` (overridable in tests)."""
-    settings = get_settings()
-    if not settings.github_token:
+    token = get_settings().github_token
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="GITHUB_TOKEN is not configured on the server.",
         )
-    return GitHubClient(token=settings.github_token)
+    return GitHubClient(token=token)
 
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
@@ -39,10 +36,10 @@ async def approve_incident(
     db: DbSession,
     github_client: GitHubDep,
 ) -> ApprovalActionResponse:
-    """Approve an incident patch, open a GitHub PR, and set status to APPROVED_PR_OPENED."""
-    service = ApprovalService(db=db, github_client=github_client)
     try:
-        return await service.approve_incident(incident_id)
+        return await ApprovalService(db=db, github_client=github_client).approve_incident(
+            incident_id
+        )
     except IncidentNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except InvalidIncidentStateError as exc:
@@ -57,10 +54,8 @@ async def reject_incident(
     payload: IncidentRejectRequest,
     db: DbSession,
 ) -> ApprovalActionResponse:
-    """Reject a proposed patch with a reason and set status to REJECTED."""
-    service = ApprovalService(db=db)
     try:
-        return await service.reject_incident(incident_id, reason=payload.reason)
+        return await ApprovalService(db=db).reject_incident(incident_id, reason=payload.reason)
     except IncidentNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except InvalidIncidentStateError as exc:

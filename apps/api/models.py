@@ -1,31 +1,16 @@
-"""SQLAlchemy 2.0 async ORM models matching `migrations/001_init.sql`."""
-
 import enum
 import uuid
 from datetime import datetime
 
 from apps.api.database import Base
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import (
-    DateTime,
-    ForeignKey,
-    Index,
-    Integer,
-    String,
-    Text,
-    func,
-    text,
-)
-from sqlalchemy import (
-    Enum as SAEnum,
-)
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func, text
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 
 class IncidentStatus(enum.StrEnum):
-    """Lifecycle states for an error incident."""
-
     QUEUED = "QUEUED"
     INVESTIGATING = "INVESTIGATING"
     PATCHING = "PATCHING"
@@ -38,8 +23,6 @@ class IncidentStatus(enum.StrEnum):
 
 
 class Incident(Base):
-    """Production error incident ingested for autonomous diagnosis and patching."""
-
     __tablename__ = "incidents"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -52,10 +35,7 @@ class Incident(Base):
     repo_owner: Mapped[str] = mapped_column(String(255), nullable=False)
     repo_name: Mapped[str] = mapped_column(String(255), nullable=False)
     base_branch: Mapped[str] = mapped_column(
-        String(100),
-        default="main",
-        server_default=text("'main'"),
-        nullable=False,
+        String(100), default="main", server_default=text("'main'"), nullable=False
     )
     error_type: Mapped[str] = mapped_column(String(255), nullable=False)
     error_message: Mapped[str] = mapped_column(Text, nullable=False)
@@ -70,27 +50,16 @@ class Incident(Base):
     patch_explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
     pr_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     retry_count: Mapped[int] = mapped_column(
-        Integer,
-        default=0,
-        server_default=text("0"),
-        nullable=False,
+        Integer, default=0, server_default=text("0"), nullable=False
     )
     total_tokens: Mapped[int] = mapped_column(
-        Integer,
-        default=0,
-        server_default=text("0"),
-        nullable=False,
+        Integer, default=0, server_default=text("0"), nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        onupdate=func.now(),
-        nullable=False,
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
     traces: Mapped[list["AgentTrace"]] = relationship(
@@ -101,8 +70,6 @@ class Incident(Base):
 
 
 class AgentTrace(Base):
-    """Observability and token-accounting trace for each LangGraph node execution."""
-
     __tablename__ = "agent_traces"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -121,29 +88,19 @@ class AgentTrace(Base):
     thought_summary: Mapped[str] = mapped_column(Text, nullable=False)
     tool_output: Mapped[str | None] = mapped_column(Text, nullable=True)
     tokens_used: Mapped[int] = mapped_column(
-        Integer,
-        default=0,
-        server_default=text("0"),
-        nullable=False,
+        Integer, default=0, server_default=text("0"), nullable=False
     )
     latency_ms: Mapped[int] = mapped_column(
-        Integer,
-        default=0,
-        server_default=text("0"),
-        nullable=False,
+        Integer, default=0, server_default=text("0"), nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     incident: Mapped["Incident"] = relationship(back_populates="traces")
 
 
 class CodeChunk(Base):
-    """AST-parsed function or class chunk with 768-dim Gemini embedding."""
-
     __tablename__ = "code_chunks"
     __table_args__ = (
         Index(
@@ -168,8 +125,5 @@ class CodeChunk(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(768), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        onupdate=func.now(),
-        nullable=False,
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )

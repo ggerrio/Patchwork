@@ -12,14 +12,12 @@ body {
   line-height: 1.6;
 }
 
-/* Subtle 24px technical dot-grid canvas */
 .bg-dot-grid {
   background-color: #0B0C0E;
   background-image: radial-gradient(#1F222A 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
-/* Elevated dark slate surface with top highlight */
 .tactile-card {
   position: relative;
   background-color: #13151A;
@@ -28,7 +26,6 @@ body {
   box-shadow: 0 4px 20px -4px rgba(0, 0, 0, 0.5);
 }
 
-/* Subtle technical corner ticks */
 .corner-ticks::before,
 .corner-ticks::after {
   content: "";
@@ -52,7 +49,6 @@ body {
   border-right: 1.5px solid #4B5162;
 }
 
-/* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

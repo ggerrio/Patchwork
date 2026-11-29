@@ -1,5 +1,3 @@
-"""Async GitHub REST API client for file retrieval, branching, commits, and PR creation."""
-
 import base64
 import logging
 
@@ -11,16 +9,12 @@ GITHUB_API_BASE = "https://api.github.com"
 
 
 class GitHubClientError(RuntimeError):
-    """Raised when a GitHub API operation fails."""
-
     def __init__(self, message: str, status_code: int | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
 
 
 class GitHubClient:
-    """Non-blocking async GitHub client backed by `httpx.AsyncClient`."""
-
     def __init__(
         self,
         token: str,
@@ -79,7 +73,6 @@ class GitHubClient:
         file_path: str,
         ref: str = "main",
     ) -> str:
-        """Fetch UTF-8 decoded file contents from a GitHub repository."""
         clean_path = file_path.lstrip("/")
         data = await self._request(
             "GET",
@@ -100,10 +93,8 @@ class GitHubClient:
         branch_name: str,
         base_branch: str = "main",
     ) -> str:
-        """Create a new branch from `base_branch` and return its HEAD commit SHA."""
         ref_data = await self._request(
-            "GET",
-            f"/repos/{repo_owner}/{repo_name}/git/ref/heads/{base_branch}",
+            "GET", f"/repos/{repo_owner}/{repo_name}/git/ref/heads/{base_branch}"
         )
         obj = ref_data.get("object")
         if not isinstance(obj, dict) or not isinstance(obj.get("sha"), str):
@@ -113,10 +104,7 @@ class GitHubClient:
         await self._request(
             "POST",
             f"/repos/{repo_owner}/{repo_name}/git/refs",
-            json_body={
-                "ref": f"refs/heads/{branch_name}",
-                "sha": base_sha,
-            },
+            json_body={"ref": f"refs/heads/{branch_name}", "sha": base_sha},
         )
         return base_sha
 
@@ -128,24 +116,18 @@ class GitHubClient:
         files: dict[str, str],
         commit_message: str,
     ) -> str:
-        """Atomically commit one or more modified files onto `branch_name`.
-
-        Returns the newly created commit SHA.
-        """
         if not files:
             raise ValueError("files mapping must not be empty")
         if branch_name in {"main", "master"}:
             raise GitHubClientError("Direct commits to protected base branches are forbidden")
 
         ref_data = await self._request(
-            "GET",
-            f"/repos/{repo_owner}/{repo_name}/git/ref/heads/{branch_name}",
+            "GET", f"/repos/{repo_owner}/{repo_name}/git/ref/heads/{branch_name}"
         )
         head_sha = ref_data["object"]["sha"]  # type: ignore[index]
 
         commit_data = await self._request(
-            "GET",
-            f"/repos/{repo_owner}/{repo_name}/git/commits/{head_sha}",
+            "GET", f"/repos/{repo_owner}/{repo_name}/git/commits/{head_sha}"
         )
         base_tree_sha = commit_data["tree"]["sha"]  # type: ignore[index]
 
@@ -196,7 +178,6 @@ class GitHubClient:
         title: str,
         body: str,
     ) -> str:
-        """Open a GitHub Pull Request and return its HTML URL."""
         pr_data = await self._request(
             "POST",
             f"/repos/{repo_owner}/{repo_name}/pulls",

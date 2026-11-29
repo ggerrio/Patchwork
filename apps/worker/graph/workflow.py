@@ -1,5 +1,3 @@
-"""Compiled LangGraph cyclic StateGraph for autonomous incident healing."""
-
 from functools import partial
 
 from apps.worker.graph.nodes import (
@@ -15,25 +13,18 @@ from langgraph.graph.state import CompiledStateGraph
 
 
 def _route_after_patch(state: AgentState) -> str:
-    """Halt immediately if security guardrails were violated."""
-    if not state.get("guardrail_passed", False):
-        return END
-    return "sandbox_node"
+    return "sandbox_node" if state.get("guardrail_passed", False) else END
 
 
 def _route_after_sandbox(state: AgentState) -> str:
-    """End on pass or max_retries exhausted; otherwise loop back to patch_node."""
     if state.get("sandbox_passed", False):
         return END
-    retry_count = state.get("retry_count", 0)
-    max_retries = state.get("max_retries", 3)
-    if retry_count >= max_retries:
+    if state.get("retry_count", 0) >= state.get("max_retries", 3):
         return END
     return "patch_node"
 
 
 def build_workflow(deps: NodeDependencies | None = None) -> CompiledStateGraph:
-    """Build and compile the bounded cyclic LangGraph workflow."""
     resolved_deps = deps or NodeDependencies()
 
     graph = StateGraph(AgentState)
@@ -47,20 +38,10 @@ def build_workflow(deps: NodeDependencies | None = None) -> CompiledStateGraph:
     graph.add_edge("retrieve_node", "patch_node")
 
     graph.add_conditional_edges(
-        "patch_node",
-        _route_after_patch,
-        {
-            "sandbox_node": "sandbox_node",
-            END: END,
-        },
+        "patch_node", _route_after_patch, {"sandbox_node": "sandbox_node", END: END}
     )
     graph.add_conditional_edges(
-        "sandbox_node",
-        _route_after_sandbox,
-        {
-            "patch_node": "patch_node",
-            END: END,
-        },
+        "sandbox_node", _route_after_sandbox, {"patch_node": "patch_node", END: END}
     )
 
     return graph.compile()

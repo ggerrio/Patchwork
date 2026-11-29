@@ -1,6 +1,3 @@
-"""Service layer for Human-in-the-Loop (HITL) approval and rejection transitions."""
-
-import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -12,17 +9,15 @@ from packages.core.guardrails import validate_patch
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-logger = logging.getLogger(__name__)
-
 _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 class IncidentNotFoundError(LookupError):
-    """Raised when the target incident does not exist."""
+    pass
 
 
 class InvalidIncidentStateError(ValueError):
-    """Raised when an incident is not in a valid state for the requested HITL action."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -33,13 +28,10 @@ class _FileDiffSection:
 
 def _strip_diff_prefix(raw: str) -> str:
     path = raw.split("\t", 1)[0].strip()
-    if path.startswith(("a/", "b/")):
-        return path[2:]
-    return path
+    return path[2:] if path.startswith(("a/", "b/")) else path
 
 
 def _split_diff_sections(diff_text: str) -> list[_FileDiffSection]:
-    """Split a unified diff into per-file sections."""
     lines = diff_text.splitlines(keepends=True)
     sections: list[_FileDiffSection] = []
     i = 0
@@ -58,15 +50,13 @@ def _split_diff_sections(diff_text: str) -> list[_FileDiffSection]:
 
 
 def apply_unified_diff(original_content: str, hunk_lines: list[str]) -> str:
-    """Apply unified diff hunks for a single file onto `original_content`."""
     orig_lines = original_content.splitlines(keepends=True)
     result: list[str] = []
     orig_idx = 0
     i = 0
 
     while i < len(hunk_lines):
-        header = hunk_lines[i].rstrip("\r\n")
-        match = _HUNK_RE.match(header)
+        match = _HUNK_RE.match(hunk_lines[i].rstrip("\r\n"))
         if not match:
             i += 1
             continue
@@ -99,21 +89,19 @@ def apply_unified_diff(original_content: str, hunk_lines: list[str]) -> str:
 
 
 class ApprovalService:
-    """Coordinates HITL approve (branch + commit + PR) and reject workflows."""
-
     def __init__(self, db: AsyncSession, github_client: GitHubClient | None = None) -> None:
         self._db = db
         self._github = github_client
 
     async def _get_incident_or_raise(self, incident_id: uuid.UUID) -> Incident:
-        result = await self._db.execute(select(Incident).where(Incident.id == incident_id))
-        incident = result.scalar_one_or_none()
+        incident = (
+            await self._db.execute(select(Incident).where(Incident.id == incident_id))
+        ).scalar_one_or_none()
         if incident is None:
             raise IncidentNotFoundError(f"Incident '{incident_id}' not found")
         return incident
 
     async def approve_incident(self, incident_id: uuid.UUID) -> ApprovalActionResponse:
-        """Open a GitHub PR for an approved incident and mark it `APPROVED_PR_OPENED`."""
         if self._github is None:
             raise RuntimeError("GitHubClient is required for approve_incident")
 
@@ -128,8 +116,7 @@ class ApprovalService:
             )
 
         sections = _split_diff_sections(incident.proposed_diff)
-        target_files = [sec.file_path for sec in sections]
-        validate_patch(target_files, incident.proposed_diff)
+        validate_patch([sec.file_path for sec in sections], incident.proposed_diff)
 
         patched_files: dict[str, str] = {}
         for section in sections:
@@ -148,14 +135,12 @@ class ApprovalService:
             branch_name=branch_name,
             base_branch=incident.base_branch,
         )
-
-        commit_message = f"fix({incident.error_type}): autonomous patch for {incident.id}"
         await self._github.commit_patched_files(
             incident.repo_owner,
             incident.repo_name,
             branch_name=branch_name,
             files=patched_files,
-            commit_message=commit_message,
+            commit_message=f"fix({incident.error_type}): autonomous patch for {incident.id}",
         )
 
         pr_body = (
@@ -163,7 +148,7 @@ class ApprovalService:
             f"- **Incident ID:** `{incident.id}`\n"
             f"- **Error:** `{incident.error_type}: {incident.error_message}`\n\n"
             f"### Root Cause & Explanation\n"
-            f"{incident.patch_explanation or 'Verified in isolated E2B sandbox.'}\n"
+            f"{incident.patch_explanation or 'Verified in isolated Docker sandbox.'}\n"
         )
         pr_url = await self._github.open_pull_request(
             incident.repo_owner,
@@ -201,7 +186,6 @@ class ApprovalService:
         incident_id: uuid.UUID,
         reason: str,
     ) -> ApprovalActionResponse:
-        """Reject a proposed patch with a human-provided reason."""
         incident = await self._get_incident_or_raise(incident_id)
         if incident.status in {IncidentStatus.APPROVED_PR_OPENED, IncidentStatus.REJECTED}:
             raise InvalidIncidentStateError(

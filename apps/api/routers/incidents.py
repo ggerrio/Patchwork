@@ -1,5 +1,3 @@
-"""Incident ingestion and query endpoints."""
-
 import uuid
 from typing import Annotated
 
@@ -26,7 +24,6 @@ router = APIRouter(prefix="/v1/incidents", tags=["incidents"])
 
 
 def get_enqueue_fn() -> EnqueueFn:
-    """Dependency provider for ARQ job enqueueing (overridable in tests)."""
     return enqueue_incident_job
 
 
@@ -43,7 +40,6 @@ async def create_incident(
     redis_client: RedisDep,
     enqueue_fn: EnqueueDep,
 ) -> IncidentCreateResponse:
-    """Ingest a production error incident, enforce Redis idempotency, and enqueue ARQ job."""
     service = IncidentService(
         db=db,
         deduplicator=IncidentDeduplicator(redis_client),
@@ -62,19 +58,14 @@ async def list_incidents(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> IncidentListResponse:
-    """List ingested incidents with optional status filter and pagination."""
-    service = IncidentService(db=db)
-    return await service.list_incidents(status=status_filter, limit=limit, offset=offset)
+    return await IncidentService(db=db).list_incidents(
+        status=status_filter, limit=limit, offset=offset
+    )
 
 
 @router.get("/{incident_id}", response_model=IncidentDetailResponse)
-async def get_incident(
-    incident_id: uuid.UUID,
-    db: DbSession,
-) -> IncidentDetailResponse:
-    """Return full details for a single incident including ordered agent traces."""
-    service = IncidentService(db=db)
-    incident = await service.get_incident_detail(incident_id)
+async def get_incident(incident_id: uuid.UUID, db: DbSession) -> IncidentDetailResponse:
+    incident = await IncidentService(db=db).get_incident_detail(incident_id)
     if incident is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

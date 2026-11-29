@@ -1,5 +1,3 @@
-"""LangGraph node implementations: triage, retrieve, patch, and sandbox verification."""
-
 import difflib
 import json
 import logging
@@ -27,15 +25,11 @@ _TRACEBACK_FRAME_RE = re.compile(r'File\s+"([^"]+)",\s+line\s+(\d+),\s+in\s+([^\
 
 
 class FilePatch(BaseModel):
-    """Full replacement content for a single modified file."""
-
     file_path: str = Field(..., min_length=1)
     updated_content: str
 
 
 class PatchProposal(BaseModel):
-    """Structured LLM output for root-cause diagnosis and patch generation."""
-
     root_cause_explanation: str = Field(..., min_length=1)
     unified_diff: str = Field(default="")
     file_patches: list[FilePatch] = Field(..., min_length=1, max_length=3)
@@ -43,25 +37,18 @@ class PatchProposal(BaseModel):
 
 @dataclass(frozen=True)
 class PatchGenerationResult:
-    """Normalized return value from an LLM patch call with token accounting."""
-
     proposal: PatchProposal
     prompt_tokens: int
     completion_tokens: int
 
 
-TraceLoggerFn = Callable[
-    [str, str, str, str | None, int, int, int],
-    Awaitable[None],
-]
+TraceLoggerFn = Callable[[str, str, str, str | None, int, int, int], Awaitable[None]]
 PatchGeneratorFn = Callable[[AgentState], Awaitable[PatchGenerationResult]]
 NeighborSearchFn = Callable[[str, str], Awaitable[list[dict[str, object]]]]
 
 
 @dataclass
 class NodeDependencies:
-    """Injectable dependencies for LangGraph nodes (production defaults or test doubles)."""
-
     github_client: GitHubClient | None = None
     sandbox_runner: DockerSandboxRunner | None = None
     trace_logger: TraceLoggerFn | None = None
@@ -78,9 +65,8 @@ async def default_trace_logger(
     completion_tokens: int,
     latency_ms: int,
 ) -> None:
-    """Persist an observability trace row into PostgreSQL `agent_traces`."""
     tokens_used = prompt_tokens + completion_tokens
-    summary_with_tokens = (
+    summary = (
         f"{thought_summary} "
         f"[prompt_tokens={prompt_tokens}, completion_tokens={completion_tokens}]"
     )
@@ -89,7 +75,7 @@ async def default_trace_logger(
             session=session,
             incident_id=uuid.UUID(incident_id),
             step_name=step_name,
-            thought_summary=summary_with_tokens,
+            thought_summary=summary,
             tool_output=tool_output,
             tokens_used=tokens_used,
             latency_ms=latency_ms,
@@ -106,15 +92,16 @@ async def _write_trace_row(
     tokens_used: int,
     latency_ms: int,
 ) -> None:
-    trace = AgentTrace(
-        incident_id=incident_id,
-        step_name=step_name,
-        thought_summary=thought_summary,
-        tool_output=tool_output,
-        tokens_used=tokens_used,
-        latency_ms=latency_ms,
+    session.add(
+        AgentTrace(
+            incident_id=incident_id,
+            step_name=step_name,
+            thought_summary=thought_summary,
+            tool_output=tool_output,
+            tokens_used=tokens_used,
+            latency_ms=latency_ms,
+        )
     )
-    session.add(trace)
     await session.commit()
 
 
@@ -144,7 +131,6 @@ def _build_llm_chat_model(*, force_groq: bool = False) -> object:
 
 
 async def default_patch_generator(state: AgentState) -> PatchGenerationResult:
-    """Invoke Gemini/Groq with Pydantic structured output to propose a minimal fix."""
     llm = _build_llm_chat_model()
     structured_llm = llm.with_structured_output(PatchProposal, include_raw=True)  # type: ignore[attr-defined]
 
@@ -153,7 +139,6 @@ async def default_patch_generator(state: AgentState) -> PatchGenerationResult:
         for path, content in state.get("file_contents", {}).items()
     )
     neighbors_blob = json.dumps(state.get("semantic_neighbors", []), indent=2)
-    stderr_section = ""
     failure_log = "\n".join(
         part
         for part in (
@@ -162,10 +147,11 @@ async def default_patch_generator(state: AgentState) -> PatchGenerationResult:
         )
         if part
     )
-    if failure_log and state.get("retry_count", 0) > 0:
-        stderr_section = (
-            f"\nPrevious pytest failure output (fix all failing tests):\n{failure_log}\n"
-        )
+    stderr_section = (
+        f"\nPrevious pytest failure output (fix all failing tests):\n{failure_log}\n"
+        if failure_log and state.get("retry_count", 0) > 0
+        else ""
+    )
 
     system_msg = SystemMessage(
         content=(
@@ -194,28 +180,23 @@ async def default_patch_generator(state: AgentState) -> PatchGenerationResult:
         settings = get_settings()
         if settings.groq_api_key and settings.primary_llm_provider.lower() != "groq":
             logger.warning("Primary Gemini LLM failed (%s); falling back to Groq.", exc)
-            fallback_llm = _build_llm_chat_model(force_groq=True)
-            fallback_structured = fallback_llm.with_structured_output(  # type: ignore[attr-defined]
+            fallback = _build_llm_chat_model(force_groq=True).with_structured_output(  # type: ignore[attr-defined]
                 PatchProposal, include_raw=True
             )
-            response = await fallback_structured.ainvoke([system_msg, human_msg])
+            response = await fallback.ainvoke([system_msg, human_msg])
         else:
             raise
-    parsed: PatchProposal = response["parsed"]
-    raw_msg = response.get("raw")
-    usage = getattr(raw_msg, "usage_metadata", None) or {}
-    prompt_tokens = int(usage.get("input_tokens", 0))
-    completion_tokens = int(usage.get("output_tokens", 0))
 
+    parsed: PatchProposal = response["parsed"]
+    usage = getattr(response.get("raw"), "usage_metadata", None) or {}
     return PatchGenerationResult(
         proposal=parsed,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
+        prompt_tokens=int(usage.get("input_tokens", 0)),
+        completion_tokens=int(usage.get("output_tokens", 0)),
     )
 
 
 async def default_neighbor_search(repo_full_name: str, query_text: str) -> list[dict[str, object]]:
-    """Query `code_chunks` via pgvector cosine similarity using Gemini embeddings."""
     settings = get_settings()
     if not settings.gemini_api_key:
         return []
@@ -236,8 +217,7 @@ async def default_neighbor_search(repo_full_name: str, query_text: str) -> list[
             .order_by(CodeChunk.embedding.cosine_distance(query_vec))
             .limit(3)
         )
-        result = await session.execute(stmt)
-        chunks = result.scalars().all()
+        chunks = (await session.execute(stmt)).scalars().all()
         return [
             {
                 "file_path": chunk.file_path,
@@ -253,15 +233,12 @@ def _synthesize_unified_diff(
     original_files: dict[str, str],
     file_patches: list[FilePatch],
 ) -> str:
-    """Generate a valid unified diff from original and updated file contents."""
     diffs: list[str] = []
     for patch in file_patches:
-        before = original_files.get(patch.file_path, "").splitlines(keepends=True)
-        after = patch.updated_content.splitlines(keepends=True)
         diff_lines = list(
             difflib.unified_diff(
-                before,
-                after,
+                original_files.get(patch.file_path, "").splitlines(keepends=True),
+                patch.updated_content.splitlines(keepends=True),
                 fromfile=f"a/{patch.file_path}",
                 tofile=f"b/{patch.file_path}",
             )
@@ -300,10 +277,8 @@ async def _log_step(
 
 
 async def triage_node(state: AgentState, deps: NodeDependencies) -> AgentState:
-    """Parse stack trace to identify target file, line number, and symbol."""
     started = time.perf_counter()
-    stack_trace = state.get("stack_trace", "")
-    matches = _TRACEBACK_FRAME_RE.findall(stack_trace)
+    matches = _TRACEBACK_FRAME_RE.findall(state.get("stack_trace", ""))
 
     if matches:
         target_file, line_str, target_symbol = matches[-1]
@@ -313,16 +288,13 @@ async def triage_node(state: AgentState, deps: NodeDependencies) -> AgentState:
         target_line = state.get("target_line", 0)
         target_symbol = state.get("target_symbol", "<module>")
 
-    latency_ms = int((time.perf_counter() - started) * 1000)
     await _log_step(
         deps,
         incident_id=state.get("incident_id", ""),
         step_name="triage_node",
         thought_summary=f"Identified fault site at {target_file}:{target_line} in {target_symbol}",
-        tool_output=json.dumps(
-            {"file": target_file, "line": target_line, "symbol": target_symbol}
-        ),
-        latency_ms=latency_ms,
+        tool_output=json.dumps({"file": target_file, "line": target_line, "symbol": target_symbol}),
+        latency_ms=int((time.perf_counter() - started) * 1000),
     )
     return {
         "target_file": target_file.strip(),
@@ -332,37 +304,33 @@ async def triage_node(state: AgentState, deps: NodeDependencies) -> AgentState:
 
 
 async def retrieve_node(state: AgentState, deps: NodeDependencies) -> AgentState:
-    """Fetch exact target file from GitHub and semantic neighbors from pgvector."""
     started = time.perf_counter()
     settings = get_settings()
-    file_contents: dict[str, str] = dict(state.get("file_contents", {}))
+    file_contents = dict(state.get("file_contents", {}))
     target_file = state.get("target_file", "")
 
-    github = deps.github_client
-    if github is None and settings.github_token:
-        github = GitHubClient(token=settings.github_token)
+    github = deps.github_client or (
+        GitHubClient(token=settings.github_token) if settings.github_token else None
+    )
 
     if github is not None and target_file and target_file != "unknown":
         candidate_paths = [target_file]
         if "/" in target_file:
             parent_dir, filename = target_file.rsplit("/", 1)
-            candidate_paths.append(f"{parent_dir}/test_{filename}")
-            candidate_paths.append(f"tests/test_{filename}")
+            candidate_paths.extend([f"{parent_dir}/test_{filename}", f"tests/test_{filename}"])
         else:
-            candidate_paths.append(f"test_{target_file}")
-            candidate_paths.append(f"tests/test_{target_file}")
+            candidate_paths.extend([f"test_{target_file}", f"tests/test_{target_file}"])
 
         for path in candidate_paths:
             if path in file_contents:
                 continue
             try:
-                content = await github.fetch_file_contents(
+                file_contents[path] = await github.fetch_file_contents(
                     state["repo_owner"],
                     state["repo_name"],
                     path,
                     ref=state.get("base_branch", "main"),
                 )
-                file_contents[path] = content
             except Exception as exc:
                 logger.debug("Optional/target file '%s' not fetched from GitHub: %s", path, exc)
 
@@ -375,7 +343,6 @@ async def retrieve_node(state: AgentState, deps: NodeDependencies) -> AgentState
     except Exception as exc:
         logger.warning("pgvector semantic neighbor search failed: %s", exc)
 
-    latency_ms = int((time.perf_counter() - started) * 1000)
     await _log_step(
         deps,
         incident_id=state.get("incident_id", ""),
@@ -384,29 +351,23 @@ async def retrieve_node(state: AgentState, deps: NodeDependencies) -> AgentState
             f"Retrieved {len(file_contents)} file(s) and {len(neighbors)} semantic neighbor(s)"
         ),
         tool_output=json.dumps({"files": list(file_contents.keys()), "neighbors": len(neighbors)}),
-        latency_ms=latency_ms,
+        latency_ms=int((time.perf_counter() - started) * 1000),
     )
-    return {
-        "file_contents": file_contents,
-        "semantic_neighbors": neighbors,
-    }
+    return {"file_contents": file_contents, "semantic_neighbors": neighbors}
 
 
 async def patch_node(state: AgentState, deps: NodeDependencies) -> AgentState:
-    """Generate a structured patch via LLM and validate it against security guardrails."""
     started = time.perf_counter()
-    generator = deps.patch_generator or default_patch_generator
-    gen_result = await generator(state)
+    gen_result = await (deps.patch_generator or default_patch_generator)(state)
     proposal = gen_result.proposal
 
     proposed_files = {fp.file_path: fp.updated_content for fp in proposal.file_patches}
-    diff_text = proposal.unified_diff.strip()
-    if not diff_text:
-        diff_text = _synthesize_unified_diff(state.get("file_contents", {}), proposal.file_patches)
+    diff_text = proposal.unified_diff.strip() or _synthesize_unified_diff(
+        state.get("file_contents", {}), proposal.file_patches
+    )
 
     guardrail_result = check_patch(list(proposed_files.keys()), diff_text)
     if not guardrail_result.passed and proposal.unified_diff.strip():
-        # Retry diff synthesis from exact file contents if LLM diff header was malformed
         synthesized = _synthesize_unified_diff(
             state.get("file_contents", {}), proposal.file_patches
         )
@@ -416,11 +377,9 @@ async def patch_node(state: AgentState, deps: NodeDependencies) -> AgentState:
                 diff_text = synthesized
                 guardrail_result = retry_check
 
-    latency_ms = int((time.perf_counter() - started) * 1000)
     total_tokens = (
         state.get("total_tokens", 0) + gen_result.prompt_tokens + gen_result.completion_tokens
     )
-
     await _log_step(
         deps,
         incident_id=state.get("incident_id", ""),
@@ -435,49 +394,32 @@ async def patch_node(state: AgentState, deps: NodeDependencies) -> AgentState:
         ),
         prompt_tokens=gen_result.prompt_tokens,
         completion_tokens=gen_result.completion_tokens,
-        latency_ms=latency_ms,
+        latency_ms=int((time.perf_counter() - started) * 1000),
     )
 
-    if not guardrail_result.passed:
-        return {
-            "proposed_files": proposed_files,
-            "proposed_diff": diff_text,
-            "patch_explanation": proposal.root_cause_explanation,
-            "guardrail_passed": False,
-            "guardrail_error": guardrail_result.reason,
-            "total_tokens": total_tokens,
-            "final_status": IncidentStatus.ESCALATED_TO_HUMAN.value,
-        }
-
-    return {
+    base_out: AgentState = {
         "proposed_files": proposed_files,
         "proposed_diff": diff_text,
         "patch_explanation": proposal.root_cause_explanation,
-        "guardrail_passed": True,
-        "guardrail_error": None,
+        "guardrail_passed": guardrail_result.passed,
+        "guardrail_error": None if guardrail_result.passed else guardrail_result.reason,
         "total_tokens": total_tokens,
     }
+    if not guardrail_result.passed:
+        base_out["final_status"] = IncidentStatus.ESCALATED_TO_HUMAN.value
+    return base_out
 
 
 async def sandbox_node(state: AgentState, deps: NodeDependencies) -> AgentState:
-    """Apply proposed patch in an isolated Docker sandbox and run `pytest`."""
     started = time.perf_counter()
     settings = get_settings()
-    runner = deps.sandbox_runner
-    if runner is None:
-        runner = DockerSandboxRunner(image=settings.sandbox_image)
+    runner = deps.sandbox_runner or DockerSandboxRunner(image=settings.sandbox_image)
 
-    merged_files = {
-        **state.get("file_contents", {}),
-        **state.get("proposed_files", {}),
-    }
-
+    merged_files = {**state.get("file_contents", {}), **state.get("proposed_files", {})}
     result: SandboxResult = await runner.run_pytest(merged_files)
-    latency_ms = int((time.perf_counter() - started) * 1000)
 
     current_retries = state.get("retry_count", 0)
     max_retries = state.get("max_retries", settings.max_agent_retries)
-
     if result.passed:
         final_status = IncidentStatus.AWAITING_APPROVAL.value
         next_retries = current_retries
@@ -498,9 +440,8 @@ async def sandbox_node(state: AgentState, deps: NodeDependencies) -> AgentState:
             f"(exit_code={result.exit_code}, retry={next_retries}/{max_retries})"
         ),
         tool_output=(result.stderr or result.stdout)[:2000],
-        latency_ms=latency_ms,
+        latency_ms=int((time.perf_counter() - started) * 1000),
     )
-
     return {
         "sandbox_passed": result.passed,
         "sandbox_stdout": result.stdout,

@@ -116,7 +116,6 @@ export function CommandCenter({ initialIncidentId }: { initialIncidentId?: strin
     (i) => i.status === "APPROVED_PR_OPENED" || i.status === "REJECTED"
   ).length;
 
-  // Top Metric Strip calculations
   const totalCount = incidents.length;
   const healedCount = incidents.filter(
     (i) => i.status === "AWAITING_APPROVAL" || i.status === "APPROVED_PR_OPENED"
@@ -147,10 +146,8 @@ export function CommandCenter({ initialIncidentId }: { initialIncidentId?: strin
 
   return (
     <div className="bg-dot-grid flex min-h-screen text-[#F4F4F5]">
-      {/* ================= LEFT SIDEBAR (240px Tactile Hardware Rail) ================= */}
       <aside className="flex w-[240px] shrink-0 flex-col justify-between border-r border-[#23262F] bg-[#13151A] p-4">
         <div className="space-y-6">
-          {/* Brand Header: PW Logo + Crimson Slash + PATCHWORK */}
           <button
             type="button"
             onClick={() => setSelectedId(null)}
@@ -175,7 +172,6 @@ export function CommandCenter({ initialIncidentId }: { initialIncidentId?: strin
             </div>
           </button>
 
-          {/* Filter Navigation with Sharp Counter Badges */}
           <nav className="space-y-1">
             <div className="px-2 pb-1.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#9CA3AF]">
               QUEUE FILTERS
@@ -212,7 +208,6 @@ export function CommandCenter({ initialIncidentId }: { initialIncidentId?: strin
           </nav>
         </div>
 
-        {/* System Status Pill (Bottom) */}
         <div className="rounded-lg border border-[#23262F] bg-[#0B0C0E] p-3 space-y-2.5">
           <div className="flex items-center justify-between font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
             <span>SYSTEM TELEMETRY</span>
@@ -249,7 +244,6 @@ export function CommandCenter({ initialIncidentId }: { initialIncidentId?: strin
         </div>
       </aside>
 
-      {/* ================= MAIN WORKSPACE ================= */}
       <main className="flex-1 overflow-y-auto">
         {!selectedId ? (
           /* ---------- MASTER VIEW: TOP METRIC STRIP + INCIDENT LIST ---------- */
@@ -276,7 +270,6 @@ export function CommandCenter({ initialIncidentId }: { initialIncidentId?: strin
               </button>
             </div>
 
-            {/* Top Metric Strip (4 Tactile Cards with Corner Ticks) */}
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {[
                 {
@@ -372,7 +365,6 @@ export function CommandCenter({ initialIncidentId }: { initialIncidentId?: strin
               </div>
             ) : (
               <>
-                {/* Main Detail Header Card */}
                 <div className="tactile-card corner-ticks rounded-lg p-6">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="space-y-2">
@@ -412,7 +404,6 @@ export function CommandCenter({ initialIncidentId }: { initialIncidentId?: strin
                     />
                   </div>
 
-                  {/* AI Diagnosis Summary Card (Left Crimson Accent) */}
                   {selectedDetail.patch_explanation ? (
                     <div className="mt-5 rounded-md border border-[#23262F] border-l-2 border-l-[#DC2626] bg-[#0B0C0E] p-4">
                       <div className="font-mono text-[10px] font-semibold uppercase tracking-widest text-[#9CA3AF]">
@@ -424,7 +415,6 @@ export function CommandCenter({ initialIncidentId }: { initialIncidentId?: strin
                     </div>
                   ) : null}
 
-                  {/* Tab Navigation (`Code Diff`, `Agent Trace & Sandbox`, `Stack Trace`) */}
                   <div className="mt-6 flex flex-wrap gap-2 border-t border-[#23262F] pt-4">
                     {(
                       [
@@ -462,17 +452,14 @@ export function CommandCenter({ initialIncidentId }: { initialIncidentId?: strin
                   </div>
                 </div>
 
-                {/* Tab 1: Code Diff */}
                 {activeTab === "diff" ? (
                   <DiffViewer proposedDiff={selectedDetail.proposed_diff} />
                 ) : null}
 
-                {/* Tab 2: Agent Trace & Sandbox */}
                 {activeTab === "execution" ? (
                   <TraceTimeline traces={selectedDetail.traces} />
                 ) : null}
 
-                {/* Tab 3: Stack Trace */}
                 {activeTab === "stacktrace" ? (
                   <div className="tactile-card overflow-hidden rounded-lg">
                     <div className="flex items-center justify-between border-b border-[#23262F] px-4 py-3">
